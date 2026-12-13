@@ -1,4 +1,4 @@
-"""容量管家：管控 Claude API 用量，超過上限立即擋下，不送出就不花錢。
+"""容量管家：Claude 與 Grok 共用同一份額度，管控 AI 用量，超過上限立即擋下，不送出就不花錢。
 
 所有上限都可用環境變數調整（單位 USD）：
   DAILY_BUDGET_USD    每日上限，預設 0.10
@@ -31,14 +31,9 @@ PRICES = {
 }
 UNKNOWN_PRICE = (10.00, 50.00)  # 不認得的模型一律用高價估，寧可早擋
 
-# 省錢參數：只對確定接受的模型送，避免 400
-ECONOMY = {
-    'claude-haiku-5-5': {'thinking': {'type': 'disabled'}, 'output_config': {'effort': 'low'}},
-    'claude-sonnet-5-5': {'output_config': {'effort': 'low'}},
-    'claude-opus-5-5': {'output_config': {'effort': 'low'}},
-    'claude-sonnet-4-6': {'output_config': {'effort': 'low'}},
-}
 
+def _grok_price():
+    return (_env_float('GROK_PRICE_IN', 3.00), _env_float('GROK_PRICE_OUT', 15.00))
 
 def _env_float(k, d):
     try:
@@ -107,26 +102,30 @@ class Guard:
         return lim
 
     # ---------- 計價 ----------
-    def price(self):
-        return PRICES.get(self.model, UNKNOWN_PRICE)
+    def price(self, model=None):
+        model = model or self.model
+        if model.startswith('grok'):
+            return _grok_price()
+        return PRICES.get(model, UNKNOWN_PRICE)
 
-    def cost(self, usage):
-        pin, pout = self.price()
+    def cost(self, usage, model=None):
+        pin, pout = self.price(model)
         inp = getattr(usage, 'input_tokens', 0) or 0
         out = getattr(usage, 'output_tokens', 0) or 0
         cw = getattr(usage, 'cache_creation_input_tokens', 0) or 0
         cr = getattr(usage, 'cache_read_input_tokens', 0) or 0
         return (inp * pin + cw * pin * 1.25 + cr * pin * 0.1 + out * pout) / 1e6, inp + cw + cr, out
 
-    def estimate(self, system, messages):
+    def estimate(self, system, messages, model=None):
         """最壞情況估價：中文約 1 字 1 token，再乘 1.3 保守係數；輸出以上限計。"""
         chars = len(system) + sum(len(str(m.get('content', ''))) for m in messages)
-        pin, pout = self.price()
+        pin, pout = self.price(model)
         return (math.ceil(chars * 1.3) * pin + self.max_output * pout) / 1e6
 
     # ---------- 對話瘦身 ----------
     def trim(self, messages):
-        msgs = [m for m in messages if m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)]
+        msgs = [{'role': m['role'], 'content': m['content']} for m in messages
+                if isinstance(m, dict) and m.get('role') in ('user', 'assistant') and isinstance(m.get('content'), str)]
         msgs = msgs[-self.max_history:]
         while msgs and msgs[0]['role'] != 'user':
             msgs.pop(0)
@@ -137,10 +136,10 @@ class Guard:
         return msgs
 
     # ---------- 送出前檢查 ----------
-    def check(self, system, messages):
+    def check(self, system, messages, model=None):
         """通過則回傳 (預留金額, 精簡後訊息)；不通過丟 Blocked，完全不呼叫 API。"""
         msgs = self.trim(messages)
-        est = self.estimate(system, msgs)
+        est = self.estimate(system, msgs, model)
         now = datetime.now(TW)
         with self.lock:
             d = self._load()
@@ -163,14 +162,14 @@ class Guard:
             self.reserved += est
         return est, msgs
 
-    def record(self, reserved, floor_id, usage):
+    def record(self, reserved, floor_id, usage, model=None, provider='claude'):
         """呼叫完成後記實際花費；usage 為 None 代表呼叫失敗（未計費）。"""
         now = datetime.now(TW)
         with self.lock:
             self.reserved = max(0.0, self.reserved - reserved)
             if usage is None:
                 return 0.0
-            usd, tin, tout = self.cost(usage)
+            usd, tin, tout = self.cost(usage, model)
             d = self._load()
             for bucket in (d['days'].setdefault(now.strftime('%Y-%m-%d'), {}),
                            d['months'].setdefault(now.strftime('%Y-%m'), {})):
@@ -180,14 +179,14 @@ class Guard:
                 bucket['out'] = bucket.get('out', 0) + tout
                 fl = bucket.setdefault('floors', {})
                 fl[floor_id] = round(fl.get(floor_id, 0) + usd, 6)
+                pv = bucket.setdefault('providers', {}).setdefault(provider, {'usd': 0, 'calls': 0})
+                pv['usd'] = round(pv['usd'] + usd, 6)
+                pv['calls'] += 1
             self._save(d)
             return usd
 
-    def kwargs(self):
-        return dict(ECONOMY.get(self.model, {}))
-
     # ---------- 後台 ----------
-    def status(self, extra_files=()):
+    def status(self, extra_files=(), models=None):
         now = datetime.now(TW)
         d = self._load()
         lim = self.limits(d)
@@ -201,6 +200,7 @@ class Guard:
                 files[os.path.basename(p)] = 0
         return {
             'model': self.model, 'price': self.price(), 'paused': d['paused'],
+            'models': {k: {'model': m, 'price': self.price(m)} for k, m in (models or {}).items()},
             'limits': lim, 'per_minute': self.per_minute, 'max_output': self.max_output,
             'max_history': self.max_history, 'max_chars': self.max_chars,
             'today': day, 'month': mon,

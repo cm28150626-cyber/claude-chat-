@@ -31,3 +31,14 @@ services:
         sync: false
       - key: ADMIN_PIN
         sync: false
+      # Grok（選用）：填了 XAI_API_KEY 才啟用，與 Claude 共用同一份額度
+      - key: XAI_API_KEY
+        sync: false
+      - key: GROK_MODEL
+        value: grok-3-mini
+      - key: GROK_PRICE_IN
+        value: "3.00"
+      - key: GROK_PRICE_OUT
+        value: "15.00"
+      - key: DEFAULT_PROVIDER
+        value: claude

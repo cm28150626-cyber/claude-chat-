@@ -1,5 +1,4 @@
 from flask import Flask, request, jsonify
-import anthropic
 import json
 import os
 import re
@@ -8,27 +7,21 @@ from datetime import datetime, timezone, timedelta
 
 from floors import FLOORS, FLOOR_MAP, BOSS_ID, floor_system_prompt, boss_system_prompt
 from guard import Guard, Blocked
+import providers
+from providers import PROVIDERS, ProviderError
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get('DATA_DIR', os.path.join(BASE_DIR, 'data'))
 LOG_FILE = os.path.join(DATA_DIR, 'floor_logs.json')
-MODEL = os.environ.get('CLAUDE_MODEL', 'claude-haiku-5-5')  # 最便宜的現行模型
+MODEL = providers.CLAUDE_MODEL
 MAX_LOG_PER_FLOOR = int(os.environ.get('MAX_LOG_PER_FLOOR', 300))
 TW = timezone(timedelta(hours=8))
 
 app = Flask(__name__, static_folder=os.path.join(BASE_DIR, 'static'))
-_client = None
 _lock = threading.Lock()
 guard = Guard(DATA_DIR, MODEL)
 LOG_RE = re.compile(r'^\s*<<LOG\s*(\{.*?\})\s*>>\s*$', re.M)
 STATUSES = {'進行中', '完成', '異常', '待辦'}
-
-
-def client():
-    global _client
-    if _client is None:
-        _client = anthropic.Anthropic(api_key=os.environ.get('ANTHROPIC_API_KEY'))
-    return _client
 
 
 def load_logs():
@@ -140,21 +133,31 @@ def chat():
         system = floor_system_prompt(floor_id, logs.get(floor_id, []))
     else:
         return jsonify({'error': '查無此樓層'}), 404
-    try:
-        reserved, messages = guard.check(system, messages)
-    except Blocked as b:
-        return jsonify({'error': str(b), 'blocked': True, 'usage': guard.status()}), 429
-    try:
-        response = client().messages.create(
-            model=MODEL, max_tokens=guard.max_output, system=system, messages=messages,
-            **guard.kwargs(),
-        )
-    except Exception as e:
-        guard.record(reserved, floor_id, None)
-        return jsonify({'error': str(e)}), 500
-    cost = guard.record(reserved, floor_id, response.usage)
-    text = ''.join(b.text for b in response.content if getattr(b, 'type', '') == 'text')
-    if response.stop_reason == 'max_tokens':
+    want = data.get('provider') or providers.default_provider()
+    if want not in providers.available():
+        return jsonify({'error': f'{want} 未啟用（未設定金鑰）'}), 400
+    # 先用選定的 AI，連線失敗再換另一個（同一份額度，每次都重新檢查）
+    order = [want] + [p for p in providers.available() if p != want]
+    errors, rep, used = [], None, None
+    for pid in order:
+        model = PROVIDERS[pid]['model']()
+        try:
+            reserved, msgs = guard.check(system, messages, model)
+        except Blocked as b:
+            return jsonify({'error': str(b), 'blocked': True, 'usage': guard.status()}), 429
+        try:
+            rep = PROVIDERS[pid]['call'](system, msgs, guard.max_output)
+        except ProviderError as e:
+            guard.record(reserved, floor_id, None)
+            errors.append(str(e))
+            continue
+        used = pid
+        cost = guard.record(reserved, floor_id, rep.usage, model, pid)
+        break
+    if rep is None:
+        return jsonify({'error': '；'.join(errors)}), 502
+    text = rep.text
+    if rep.truncated:
         text += '\n\n（回覆已達字數上限截斷，以節省額度）'
 
     logged = []
@@ -169,7 +172,8 @@ def chat():
                 logged.append(entry)
     reply = LOG_RE.sub('', text).strip()
     st = guard.status()
-    return jsonify({'reply': reply, 'logged': logged, 'cost': cost,
+    return jsonify({'reply': reply, 'logged': logged, 'cost': cost, 'provider': used,
+                    'fallback': errors[0] if errors else None,
                     'usage': {'today': st['today'].get('usd', 0), 'daily': st['limits']['daily_usd']}})
 
 
@@ -182,7 +186,29 @@ def usage():
             return jsonify({'error': str(e)}), 403
         except (TypeError, ValueError) as e:
             return jsonify({'error': f'數值錯誤：{e}'}), 400
-    return jsonify(guard.status(extra_files=(LOG_FILE,)))
+    st = guard.status(extra_files=(LOG_FILE,), models={k: PROVIDERS[k]['model']() for k in PROVIDERS})
+    st['providers'] = {k: {'label': PROVIDERS[k]['label'], 'enabled': k in providers.available()} for k in PROVIDERS}
+    st['default_provider'] = providers.default_provider()
+    return jsonify(st)
+
+
+@app.route('/export')
+def export():
+    """匯出樓層資料與日誌（Markdown），可貼到 Grok／任何 AI 對話使用。不呼叫 AI、不花錢。"""
+    from floors import COMMON, PROJECT
+    want = request.args.get('floor')
+    logs = load_logs()
+    targets = [FLOOR_MAP[want]] if want in FLOOR_MAP else FLOORS
+    out = [f'# {PROJECT}', '', f'匯出時間：{datetime.now(TW).strftime("%Y-%m-%d %H:%M")}', '', COMMON]
+    for f in targets:
+        out += ['', f'## {f["name"]}（{f["label"]}）', f['info'].strip(), '', '| 時間 | 工項 | 進度 | 狀態 | 說明 |', '|---|---|---|---|---|']
+        fl = logs.get(f['id'], [])[-50:]
+        if not fl:
+            out.append('| - | 尚無日誌 | | | |')
+        for e in fl:
+            p = f"{e['progress']}%" if e.get('progress') is not None else '-'
+            out.append(f"| {e['time']} | {e['item']} | {p} | {e['status']} | {e.get('note', '')} |")
+    return app.response_class('\n'.join(out), mimetype='text/markdown; charset=utf-8')
 
 
 if __name__ == '__main__':

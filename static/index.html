@@ -9,7 +9,7 @@
 html, body { height: 100%; overflow: hidden; }
 body { font-family: -apple-system, "Noto Sans TC", sans-serif; background: #13110e; color: #e8dcc8; display: flex; flex-direction: column; height: 100dvh; }
 #header { padding: 10px 14px 6px; background: #1e1a14; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-#title { flex: 1; font-size: 16px; color: #e8c87a; letter-spacing: 1px; }
+#title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; color: #e8c87a; letter-spacing: 1px; }
 #title small { display: block; font-size: 12px; color: #9a8a74; letter-spacing: 0; }
 .hbtn { background: #2a2520; border: 1px solid #3d3020; color: #e8c87a; border-radius: 16px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
 .hbtn.on { background: #8b6914; color: #fff; }
@@ -56,6 +56,8 @@ td.x { width: 28px; text-align: center; color: #7a6a58; cursor: pointer; }
 #meter { font-size: 12px; color: #9a8a74; text-align: right; cursor: pointer; white-space: nowrap; }
 #meter b { color: #9cc38a; font-weight: normal; }
 #meter.warn b { color: #e8c87a; } #meter.stop b { color: #f08a74; }
+.msg .by { display: block; font-size: 11px; color: #7a6a58; margin-bottom: 2px; }
+#provBtn.grok { background: #1d2733; border-color: #2f4a66; color: #9cc3e6; }
 .msg.block { align-self: center; font-size: 14px; color: #f08a74; background: #2a1814; border: 1px solid #4a2a20; border-radius: 10px; padding: 8px 12px; max-width: 92%; }
 .kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .kpi > div { background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 10px 12px; }
@@ -69,6 +71,7 @@ td.x { width: 28px; text-align: center; color: #7a6a58; cursor: pointer; }
 <div id="header">
   <div id="title">素晴 樓層管家<small id="sub">全棟總覽</small></div>
   <div id="meter" title="今日 AI 用量">今日 <b>-</b></div>
+  <button class="hbtn hidden" id="provBtn" title="切換 AI（共用同一份額度）">Claude</button>
   <button class="hbtn hidden" id="logBtn">📋 日誌</button>
 </div>
 <div id="tabs"></div>
@@ -143,6 +146,7 @@ function open(id) {
   $('chatView').classList.toggle('hidden', isOv || isU);
   $('logPanel').classList.add('hidden');
   $('logBtn').classList.toggle('hidden', isOv || isU || id === BOSS);
+  $('provBtn').classList.toggle('hidden', isOv || isU || enabledProv.length < 2);
   $('logBtn').classList.remove('on');
   $('sub').textContent = isOv ? '全棟總覽' : isU ? '容量管家（不耗 AI 額度）' : floorName(id);
   if (isOv) { loadFloors(); return; }
@@ -156,7 +160,7 @@ function renderChat() {
   var greet = current === BOSS ? '我是全棟總管，掌握各樓層管家的回報。要看哪幾層落後、異常彙整或人力調度，直接問我。'
     : '我是 ' + floorName(current) + '，專門顧這一層。直接跟我回報進度或缺失，我會自動記到本層日誌。';
   addMsg('claude', greet);
-  h.forEach(function (m) { addMsg(m.role === 'user' ? 'user' : 'claude', m.content); });
+  h.forEach(function (m) { addMsg(m.role === 'user' ? 'user' : 'claude', m.content, m.by); });
   var q = current === BOSS ? QUICK_BOSS : QUICK_FLOOR;
   $('quick').innerHTML = q.map(function (t) { return '<button>' + esc(t) + '</button>'; }).join('') + '<button data-clear="1">🗑 清除對話</button>';
   $('quick').querySelectorAll('button').forEach(function (b) {
@@ -167,8 +171,9 @@ function renderChat() {
   });
 }
 
-function addMsg(role, text) {
+function addMsg(role, text, by) {
   var div = document.createElement('div'); div.className = 'msg ' + role; div.textContent = text;
+  if (by) { var t = document.createElement('span'); t.className = 'by'; t.textContent = by === 'grok' ? 'Grok' : 'Claude'; div.prepend(t); }
   msgBox.appendChild(div); msgBox.scrollTop = msgBox.scrollHeight; return div;
 }
 
@@ -184,7 +189,7 @@ async function sendMsg() {
     var controller = new AbortController();
     var timeout = setTimeout(function () { controller.abort(); }, 90000);
     var res = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ floor: floor, messages: hist }), signal: controller.signal });
+      body: JSON.stringify({ floor: floor, provider: provider, messages: hist }), signal: controller.signal });
     clearTimeout(timeout);
     var data = await res.json();
     thinking.remove();
@@ -196,9 +201,10 @@ async function sendMsg() {
       hist.pop(); setHist(floor, hist);
       addMsg('block', '⛔ 容量管家擋下（未送出、未花錢）：' + data.error);
     } else if (data.reply) {
-      hist.push({ role: 'assistant', content: data.reply }); setHist(floor, hist);
+      hist.push({ role: 'assistant', content: data.reply, by: data.provider }); setHist(floor, hist);
       if (current === floor) {
-        addMsg('claude', data.reply);
+        if (data.fallback) addMsg('sys', '↪ 已自動改由 ' + (data.provider === 'grok' ? 'Grok' : 'Claude') + ' 回答（原 AI 連線失敗）');
+        addMsg('claude', data.reply, data.provider);
         (data.logged || []).forEach(function (e) {
           addMsg('sys', '✔ 已記入日誌：' + e.item + (e.progress != null ? ' ' + e.progress + '%' : '') + '｜' + e.status);
         });
@@ -221,6 +227,7 @@ async function renderLog() {
   if (current !== id || !showLog) return;
   var rows = d.log.map(function (e, i) { return { e: e, i: i }; }).reverse();
   var html = '<h2>' + esc(floorName(id)) + '｜本層日誌</h2>' +
+    '<button class="bigbtn" id="expBtn" style="background:#1d2733;color:#9cc3e6;border:1px solid #2f4a66">📤 複製本層資料（可貼給 Grok／任何 AI）</button>' +
     '<form class="log" id="logForm"><input name="item" placeholder="工項（例：A戶主浴廁壁磚）" required>' +
     '<input name="progress" type="number" min="0" max="100" placeholder="%">' +
     '<select name="status" class="full"><option>進行中</option><option>完成</option><option>異常</option><option>待辦</option></select>' +
@@ -239,6 +246,7 @@ async function renderLog() {
     html += '</table>';
   }
   $('logPanel').innerHTML = html;
+  $('expBtn').onclick = function () { copyExport(id, $('expBtn')); };
   $('logForm').onsubmit = async function (ev) {
     ev.preventDefault();
     var fd = new FormData(ev.target), body = {};
@@ -255,6 +263,31 @@ async function renderLog() {
   });
 }
 
+var enabledProv = ['claude'];
+var provider = localStorage.getItem('suqing_provider') || 'claude';
+function paintProv() {
+  if (enabledProv.indexOf(provider) < 0) provider = enabledProv[0];
+  var b = $('provBtn'); b.textContent = provider === 'grok' ? '⚡ Grok' : '✳ Claude'; b.classList.toggle('grok', provider === 'grok');
+}
+$('provBtn').onclick = function () {
+  provider = enabledProv[(enabledProv.indexOf(provider) + 1) % enabledProv.length];
+  localStorage.setItem('suqing_provider', provider); paintProv();
+};
+async function loadProviders() {
+  try {
+    var d = await (await fetch('/usage')).json();
+    enabledProv = Object.keys(d.providers).filter(function (k) { return d.providers[k].enabled; });
+    if (!localStorage.getItem('suqing_provider')) provider = d.default_provider;
+    paintProv();
+  } catch (e) {}
+}
+async function copyExport(floor, btn) {
+  var txt = await (await fetch('/export' + (floor ? '?floor=' + encodeURIComponent(floor) : ''))).text();
+  var old = btn.textContent;
+  try { await navigator.clipboard.writeText(txt); btn.textContent = '✔ 已複製，到 Grok 貼上即可'; }
+  catch (e) { var w = window.open('', '_blank'); if (w) { w.document.body.innerText = txt; } btn.textContent = '已開新視窗，請全選複製'; }
+  setTimeout(function () { btn.textContent = old; }, 2500);
+}
 function money(v) { return 'US$' + (v || 0).toFixed(v < 0.1 ? 4 : 2); }
 function setMeter(used, limit) {
   if (used == null || !limit) return;
@@ -284,6 +317,14 @@ async function renderUsage(msg) {
   var fl = Object.entries((m.floors) || {}).sort(function (a, b) { return b[1] - a[1]; });
   html += '<div class="sec"><h2>本月各樓層花費</h2>' + (fl.length ? '<table><tr><th>樓層</th><th>花費</th><th>占比</th></tr>' + fl.map(function (x) {
     return '<tr><td>' + esc(floorName(x[0])) + '</td><td>' + money(x[1]) + '</td><td>' + Math.round(x[1] / (m.usd || 1) * 100) + '%</td></tr>'; }).join('') + '</table>' : '<p class="empty">本月尚無花費</p>') + '</div>';
+  var pv = (m.providers) || {};
+  html += '<div class="sec"><h2>本月各 AI 花費（共用同一份額度）</h2><table><tr><th>AI</th><th>模型</th><th>次數</th><th>花費</th></tr>' +
+    Object.keys(d.providers).map(function (k) {
+      var x = pv[k] || {}, mm = d.models[k] || {};
+      return '<tr><td>' + esc(d.providers[k].label) + (d.providers[k].enabled ? '' : '<br><span style="color:#7a6a58;font-size:12px">未啟用</span>') +
+        '</td><td style="font-size:12px">' + esc(mm.model) + '<br>入 $' + mm.price[0] + '／出 $' + mm.price[1] + '</td><td>' + (x.calls || 0) + '</td><td>' + money(x.usd) + '</td></tr>';
+    }).join('') + '</table></div>' +
+    '<button class="bigbtn" id="expAll" style="background:#1d2733;color:#9cc3e6;border:1px solid #2f4a66">📤 複製全棟資料（可貼給 Grok）</button>';
   html += '<div class="sec"><h2>近 14 天</h2>' + (d.history.length ? '<table><tr><th>日期</th><th>次數</th><th>花費</th></tr>' + d.history.slice().reverse().map(function (x) {
     return '<tr><td>' + x.date + '</td><td>' + x.calls + '</td><td>' + money(x.usd) + '</td></tr>'; }).join('') + '</table>' : '<p class="empty">尚無紀錄</p>') + '</div>';
   html += '<div class="sec"><h2>上限設定</h2><form class="log" id="limForm" style="margin:0;padding:0;border:0">' +
@@ -294,7 +335,7 @@ async function renderUsage(msg) {
     '<button>儲存上限</button></form></div>';
   var sz = Object.entries(d.files).map(function (x) { return x[0] + '：' + (x[1] / 1024).toFixed(1) + ' KB'; }).join('　');
   html += '<div class="sec"><h2>自動限制規則</h2><table>' +
-    '<tr><td>模型</td><td>' + esc(d.model) + '（每百萬 token 入 $' + d.price[0] + '／出 $' + d.price[1] + '）</td></tr>' +
+    '<tr><td>預設 AI</td><td>' + esc(d.providers[d.default_provider].label) + '</td></tr>' +
     '<tr><td>每分鐘</td><td>最多 ' + d.per_minute + ' 則</td></tr>' +
     '<tr><td>每次回覆</td><td>最多 ' + d.max_output + ' token</td></tr>' +
     '<tr><td>對話記憶</td><td>只帶最近 ' + d.max_history + ' 則</td></tr>' +
@@ -309,6 +350,7 @@ async function renderUsage(msg) {
     var j = await r.json(); renderUsage(r.ok ? '✔ 已更新' : '✖ ' + j.error); loadMeter();
   };
   $('pauseBtn').onclick = function () { post({ paused: !d.paused }); };
+  $('expAll').onclick = function () { copyExport('', $('expAll')); };
   $('limForm').onsubmit = function (ev) {
     ev.preventDefault(); var body = {};
     new FormData(ev.target).forEach(function (v, k) { if (v !== '') body[k] = v; });
@@ -328,6 +370,7 @@ input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shi
 sendBtn.addEventListener('click', sendMsg);
 loadFloors();
 loadMeter();
+loadProviders();
 </script>
 </body>
 </html>
