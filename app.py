@@ -83,6 +83,12 @@ def index():
     return app.send_static_file('index.html')
 
 
+@app.route('/healthz')
+def healthz():
+    # Render 健康檢查：不呼叫 AI、不花錢
+    return jsonify({'ok': True, 'data_dir_writable': os.access(DATA_DIR, os.W_OK) or not os.path.exists(DATA_DIR)})
+
+
 @app.route('/floors')
 def floors():
     logs = load_logs()
