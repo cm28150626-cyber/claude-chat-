@@ -58,6 +58,10 @@ td.x { width: 28px; text-align: center; color: #7a6a58; cursor: pointer; }
 #meter.warn b { color: #e8c87a; } #meter.stop b { color: #f08a74; }
 .msg .by { display: block; font-size: 11px; color: #7a6a58; margin-bottom: 2px; }
 #provBtn.grok { background: #1d2733; border-color: #2f4a66; color: #9cc3e6; }
+.bridge textarea { width: 100%; min-height: 110px; background: #2a2520; border: 1px solid #3d3020; color: #e8dcc8; border-radius: 8px; padding: 9px 10px; font-size: 14px; font-family: inherit; margin: 8px 0; }
+.bridge .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bridge button { background: #1d2733; color: #9cc3e6; border: 1px solid #2f4a66; border-radius: 8px; padding: 10px; font-size: 14px; cursor: pointer; }
+.bridge button.go { background: #8b6914; color: #fff; border: none; width: 100%; }
 .msg.block { align-self: center; font-size: 14px; color: #f08a74; background: #2a1814; border: 1px solid #4a2a20; border-radius: 10px; padding: 8px 12px; max-width: 92%; }
 .kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .kpi > div { background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 10px 12px; }
@@ -134,7 +138,8 @@ function renderOverview() {
       (f.issues ? '<p class="bad">⚠ 異常 ' + f.issues + ' 筆</p>' : '') +
       '<div class="bar"><i style="width:' + (p || 0) + '%"></i></div></div>';
   });
-  $('overview').innerHTML = html + '</div>';
+  $('overview').innerHTML = html + '</div><div style="height:14px"></div>' + bridgeHtml('');
+  bindBridge($('overview'), '');
   $('overview').querySelectorAll('.card').forEach(function (c) { c.onclick = function () { open(c.dataset.id); }; });
 }
 
@@ -245,7 +250,8 @@ async function renderLog() {
     });
     html += '</table>';
   }
-  $('logPanel').innerHTML = html;
+  $('logPanel').innerHTML = html + '<div style="height:14px"></div>' + bridgeHtml(id);
+  bindBridge($('logPanel'), id, renderLog);
   $('expBtn').onclick = function () { copyExport(id, $('expBtn')); };
   $('logForm').onsubmit = async function (ev) {
     ev.preventDefault();
@@ -287,6 +293,29 @@ async function copyExport(floor, btn) {
   try { await navigator.clipboard.writeText(txt); btn.textContent = '✔ 已複製，到 Grok 貼上即可'; }
   catch (e) { var w = window.open('', '_blank'); if (w) { w.document.body.innerText = txt; } btn.textContent = '已開新視窗，請全選複製'; }
   setTimeout(function () { btn.textContent = old; }, 2500);
+}
+function bridgeHtml(floor) {
+  return '<div class="sec bridge"><h2>🔄 與 Grok 互通' + (floor ? '（預設 ' + esc(floor) + '）' : '') + '</h2>' +
+    '<p style="font-size:13px;color:#9a8a74">① 複製公式＋資料貼給 Grok → ② 把 Grok 的回覆整段貼回下面 → ③ 按匯入，自動寫進日誌，Claude 也看得到。全程不花 AI 額度。</p>' +
+    '<div class="row2" style="margin-top:8px"><button data-b="proto">📋 只複製互通公式</button><button data-b="data">📤 複製公式＋' + (floor ? '本層' : '全棟') + '資料</button></div>' +
+    '<textarea placeholder="把 Grok 的回覆整段貼在這裡（含 <<LOG ...>> 行）"></textarea>' +
+    '<button class="go" data-b="imp">📥 匯入 Grok 回覆</button><p class="bres" style="font-size:13px;margin-top:8px"></p></div>';
+}
+function bindBridge(root, floor, after) {
+  var box = root.querySelector('.bridge'); if (!box) return;
+  var res = box.querySelector('.bres');
+  box.querySelector('[data-b="proto"]').onclick = async function () {
+    var t = await (await fetch('/bridge')).text(); var b = this;
+    try { await navigator.clipboard.writeText(t); b.textContent = '✔ 已複製公式'; } catch (e) { box.querySelector('textarea').value = t; b.textContent = '已放到下方框，請全選複製'; }
+  };
+  box.querySelector('[data-b="data"]').onclick = function () { copyExport(floor || '', this); };
+  box.querySelector('[data-b="imp"]').onclick = async function () {
+    var ta = box.querySelector('textarea'); if (!ta.value.trim()) { res.textContent = '請先貼上 Grok 的回覆'; return; }
+    var d = await (await fetch('/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: ta.value, floor: floor || '' }) })).json();
+    res.innerHTML = (d.added.length ? '<span class="ok">✔ 已匯入 ' + d.added.length + ' 筆：' + d.added.map(function (e) { return esc(e.floor + ' ' + e.item); }).join('、') + '</span>' : '<span class="bad">沒有找到可匯入的 &lt;&lt;LOG&gt;&gt; 行</span>') +
+      (d.skipped.length ? '<br><span class="bad">略過 ' + d.skipped.length + ' 筆：' + d.skipped.map(esc).join('；') + '</span>' : '');
+    if (d.added.length) { ta.value = ''; setTimeout(function () { loadFloors(); if (after) after(); }, 2500); }
+  };
 }
 function money(v) { return 'US$' + (v || 0).toFixed(v < 0.1 ? 4 : 2); }
 function setMeter(used, limit) {

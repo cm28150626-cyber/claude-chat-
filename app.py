@@ -5,7 +5,7 @@ import re
 import threading
 from datetime import datetime, timezone, timedelta
 
-from floors import FLOORS, FLOOR_MAP, BOSS_ID, floor_system_prompt, boss_system_prompt
+from floors import FLOORS, FLOOR_MAP, BOSS_ID, BRIDGE_PROTOCOL, floor_system_prompt, boss_system_prompt
 from guard import Guard, Blocked
 import providers
 from providers import PROVIDERS, ProviderError
@@ -21,6 +21,7 @@ app = Flask(__name__, static_folder=os.path.join(BASE_DIR, 'static'))
 _lock = threading.Lock()
 guard = Guard(DATA_DIR, MODEL)
 LOG_RE = re.compile(r'^\s*<<LOG\s*(\{.*?\})\s*>>\s*$', re.M)
+ANY_LOG_RE = re.compile(r'<<\s*LOG\s*(\{.*?\})\s*>>')
 STATUSES = {'進行中', '完成', '異常', '待辦'}
 
 
@@ -208,7 +209,47 @@ def export():
         for e in fl:
             p = f"{e['progress']}%" if e.get('progress') is not None else '-'
             out.append(f"| {e['time']} | {e['item']} | {p} | {e['status']} | {e.get('note', '')} |")
+    out += ['', '---', BRIDGE_PROTOCOL]
     return app.response_class('\n'.join(out), mimetype='text/markdown; charset=utf-8')
+
+
+@app.route('/bridge')
+def bridge():
+    """互通公式本身（純文字），可直接貼給 Grok。"""
+    return app.response_class(BRIDGE_PROTOCOL, mimetype='text/plain; charset=utf-8')
+
+
+def norm_floor(v, default=None):
+    s = str(v or '').strip().upper().replace('樓', 'F').replace(' ', '')
+    if re.fullmatch(r'\d+', s):
+        s += 'F'
+    m = re.fullmatch(r'([BR])(\d)F?', s) or re.fullmatch(r'([BR])F(\d)', s)
+    if m:
+        s = m.group(1) + m.group(2)
+    return s if s in FLOOR_MAP else default
+
+
+@app.route('/import', methods=['POST'])
+def import_text():
+    """把 Grok（或任何 AI）的回覆貼回來：擷取 <<LOG ...>> 行寫入日誌。不呼叫 AI、不花錢。"""
+    body = request.json or {}
+    text = str(body.get('text') or '')[:20000]
+    default = norm_floor(body.get('floor'))
+    added, skipped = [], []
+    for m in ANY_LOG_RE.finditer(text):
+        try:
+            raw = json.loads(m.group(1))
+        except ValueError:
+            skipped.append('JSON 格式錯誤：' + m.group(1)[:40])
+            continue
+        fid = norm_floor(raw['floor']) if raw.get('floor') else default  # 有寫樓層但不存在 → 略過
+        entry = clean_entry(raw, 'grok') if fid else None
+        if not entry:
+            skipped.append(('樓層不明：' if not fid else '缺工項：') + m.group(1)[:40])
+            continue
+        add_entry(fid, entry)
+        added.append({'floor': fid, **entry})
+    return jsonify({'added': added, 'skipped': skipped})
 
 
 if __name__ == '__main__':
