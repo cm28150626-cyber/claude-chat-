@@ -66,6 +66,7 @@ class Guard:
         self.max_chars = _env_int('MAX_INPUT_CHARS', 1500)
         self.per_minute = _env_int('PER_MINUTE_LIMIT', 6)
         self.pin = os.environ.get('ADMIN_PIN', '')
+        self.on_save = None       # 存檔後通知（GitHub 備份用）
 
     # ---------- 儲存 ----------
     def _load(self):
@@ -90,6 +91,8 @@ class Guard:
         with open(tmp, 'w', encoding='utf-8') as fh:
             json.dump(d, fh, ensure_ascii=False, indent=1)
         os.replace(tmp, self.file)
+        if self.on_save:
+            self.on_save(self.file)
 
     def limits(self, d=None):
         d = d or self._load()

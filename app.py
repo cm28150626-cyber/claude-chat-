@@ -9,6 +9,7 @@ from floors import FLOORS, FLOOR_MAP, BOSS_ID, BRIDGE_PROTOCOL, floor_system_pro
 from guard import Guard, Blocked
 import providers
 from providers import PROVIDERS, ProviderError
+from store import GitHubStore
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get('DATA_DIR', os.path.join(BASE_DIR, 'data'))
@@ -19,7 +20,9 @@ TW = timezone(timedelta(hours=8))
 
 app = Flask(__name__, static_folder=os.path.join(BASE_DIR, 'static'))
 _lock = threading.Lock()
+store = GitHubStore(DATA_DIR, ['floor_logs.json', 'usage.json']).start()  # 先從 GitHub 還原資料
 guard = Guard(DATA_DIR, MODEL)
+guard.on_save = store.mark
 LOG_RE = re.compile(r'^\s*<<LOG\s*(\{.*?\})\s*>>\s*$', re.M)
 ANY_LOG_RE = re.compile(r'<<\s*LOG\s*(\{.*?\})\s*>>')
 STATUSES = {'進行中', '完成', '異常', '待辦'}
@@ -41,6 +44,7 @@ def save_logs(logs):
     with open(tmp, 'w', encoding='utf-8') as fh:
         json.dump(logs, fh, ensure_ascii=False, indent=1)
     os.replace(tmp, LOG_FILE)
+    store.mark(LOG_FILE)
 
 
 def clean_entry(raw, source):
@@ -190,6 +194,7 @@ def usage():
     st = guard.status(extra_files=(LOG_FILE,), models={k: PROVIDERS[k]['model']() for k in PROVIDERS})
     st['providers'] = {k: {'label': PROVIDERS[k]['label'], 'enabled': k in providers.available()} for k in PROVIDERS}
     st['default_provider'] = providers.default_provider()
+    st['backup'] = store.status()
     return jsonify(st)
 
 

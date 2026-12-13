@@ -1,22 +1,26 @@
-# Render Blueprint：素晴樓層管家（含持久化 Disk）
-# 注意：Render 的 Disk 只能掛在付費方案（starter 起），免費方案不能掛
+# Render Blueprint：素晴樓層管家
+# 預設：免費方案＋資料備份到 GitHub 私人 repo（不需付費 Disk）
+# 若改用 Disk：plan 改 starter、取消下方 disk 區塊註解、加 DATA_DIR=/var/data
 services:
   - type: web
     name: suqing-floor-bots
     runtime: python
-    plan: starter
+    plan: free
     region: singapore
     buildCommand: pip install -r requirements.txt
     # 只開 1 個 worker：容量管家的計數與鎖在單一程序內才準確
     startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
     healthCheckPath: /healthz
-    disk:
-      name: suqing-data
-      mountPath: /var/data
-      sizeGB: 1
+    # disk:
+    #   name: suqing-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
     envVars:
-      - key: DATA_DIR
-        value: /var/data
+      # 資料備份到 GitHub 私人 repo（取代付費 Disk）
+      - key: GITHUB_DATA_REPO
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
       - key: CLAUDE_MODEL
         value: claude-haiku-5-5
       - key: DAILY_BUDGET_USD

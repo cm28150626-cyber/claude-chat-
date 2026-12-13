@@ -317,6 +317,12 @@ function bindBridge(root, floor, after) {
     if (d.added.length) { ta.value = ''; setTimeout(function () { loadFloors(); if (after) after(); }, 2500); }
   };
 }
+function backupText(b) {
+  if (!b || !b.enabled) return '<span style="color:#7a6a58">未啟用（重開機資料會歸零，建議設定）</span>';
+  if (b.state === 'error') return '<span class="bad">✖ ' + esc(b.error) + '</span>';
+  return '<span class="ok">✔ ' + esc(b.repo) + '</span><br><span style="font-size:12px;color:#9a8a74">每 ' + b.interval + ' 秒同步｜最後 ' + esc(b.last_sync || '尚未') +
+    (b.pending.length ? '｜待傳 ' + b.pending.length : '') + (b.error ? '｜' + esc(b.error) : '') + '</span>';
+}
 function money(v) { return 'US$' + (v || 0).toFixed(v < 0.1 ? 4 : 2); }
 function setMeter(used, limit) {
   if (used == null || !limit) return;
@@ -370,7 +376,8 @@ async function renderUsage(msg) {
     '<tr><td>對話記憶</td><td>只帶最近 ' + d.max_history + ' 則</td></tr>' +
     '<tr><td>單則訊息</td><td>最多 ' + d.max_chars + ' 字</td></tr>' +
     '<tr><td>送出前</td><td>先以最壞情況估價，會超額就擋下不送</td></tr>' +
-    '<tr><td>資料檔</td><td>' + esc(sz) + '</td></tr></table></div>';
+    '<tr><td>資料檔</td><td>' + esc(sz) + '</td></tr>' +
+    '<tr><td>GitHub 備份</td><td>' + backupText(d.backup) + '</td></tr></table></div>';
   $('usagePanel').innerHTML = html;
   setMeter(t.usd || 0, L.daily_usd);
   var post = async function (body) {
