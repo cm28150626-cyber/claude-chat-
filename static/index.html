@@ -53,17 +53,29 @@ th { color: #9a8a74; font-weight: normal; font-size: 12px; }
 td.x { width: 28px; text-align: center; color: #7a6a58; cursor: pointer; }
 .empty { color: #7a6a58; font-size: 14px; padding: 10px 0; }
 .hidden { display: none !important; }
+#meter { font-size: 12px; color: #9a8a74; text-align: right; cursor: pointer; white-space: nowrap; }
+#meter b { color: #9cc38a; font-weight: normal; }
+#meter.warn b { color: #e8c87a; } #meter.stop b { color: #f08a74; }
+.msg.block { align-self: center; font-size: 14px; color: #f08a74; background: #2a1814; border: 1px solid #4a2a20; border-radius: 10px; padding: 8px 12px; max-width: 92%; }
+.kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.kpi > div { background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 10px 12px; }
+.kpi b { display: block; font-size: 22px; color: #e8c87a; font-weight: 600; }
+.kpi span { font-size: 12px; color: #9a8a74; }
+.bigbtn { width: 100%; padding: 12px; border-radius: 10px; border: none; font-size: 16px; cursor: pointer; margin-bottom: 14px; }
+.sec { background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 12px; margin-bottom: 14px; }
 </style>
 </head>
 <body>
 <div id="header">
   <div id="title">素晴 樓層管家<small id="sub">全棟總覽</small></div>
+  <div id="meter" title="今日 AI 用量">今日 <b>-</b></div>
   <button class="hbtn hidden" id="logBtn">📋 日誌</button>
 </div>
 <div id="tabs"></div>
 <main>
   <div class="panel" id="overview"></div>
   <div class="panel hidden" id="logPanel"></div>
+  <div class="panel hidden" id="usagePanel"></div>
   <div id="chatView" class="hidden" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
     <div id="messages"></div>
     <div id="quick"></div>
@@ -98,6 +110,7 @@ async function loadFloors() {
 
 function renderTabs() {
   var html = '<button class="tab' + (current === 'OVERVIEW' ? ' on' : '') + '" data-id="OVERVIEW">🏢 總覽</button>' +
+    '<button class="tab' + (current === 'USAGE' ? ' on' : '') + '" data-id="USAGE">💰 容量</button>' +
     '<button class="tab' + (current === BOSS ? ' on' : '') + '" data-id="' + BOSS + '">👷 總管</button>';
   floors.slice().reverse().forEach(function (f) {
     html += '<button class="tab' + (current === f.id ? ' on' : '') + '" data-id="' + f.id + '">' + esc(f.name) +
@@ -124,14 +137,16 @@ function renderOverview() {
 
 function open(id) {
   current = id; showLog = false; renderTabs();
-  var isOv = id === 'OVERVIEW';
+  var isOv = id === 'OVERVIEW', isU = id === 'USAGE';
   $('overview').classList.toggle('hidden', !isOv);
-  $('chatView').classList.toggle('hidden', isOv);
+  $('usagePanel').classList.toggle('hidden', !isU);
+  $('chatView').classList.toggle('hidden', isOv || isU);
   $('logPanel').classList.add('hidden');
-  $('logBtn').classList.toggle('hidden', isOv || id === BOSS);
+  $('logBtn').classList.toggle('hidden', isOv || isU || id === BOSS);
   $('logBtn').classList.remove('on');
-  $('sub').textContent = isOv ? '全棟總覽' : floorName(id);
+  $('sub').textContent = isOv ? '全棟總覽' : isU ? '容量管家（不耗 AI 額度）' : floorName(id);
   if (isOv) { loadFloors(); return; }
+  if (isU) { renderUsage(); return; }
   renderChat();
 }
 
@@ -173,7 +188,14 @@ async function sendMsg() {
     clearTimeout(timeout);
     var data = await res.json();
     thinking.remove();
-    if (data.reply) {
+    if (data.usage) {
+      var u = data.usage;
+      if (u.limits) setMeter((u.today || {}).usd || 0, u.limits.daily_usd); else setMeter(u.today || 0, u.daily);
+    }
+    if (data.blocked) {
+      hist.pop(); setHist(floor, hist);
+      addMsg('block', '⛔ 容量管家擋下（未送出、未花錢）：' + data.error);
+    } else if (data.reply) {
       hist.push({ role: 'assistant', content: data.reply }); setHist(floor, hist);
       if (current === floor) {
         addMsg('claude', data.reply);
@@ -233,6 +255,67 @@ async function renderLog() {
   });
 }
 
+function money(v) { return 'US$' + (v || 0).toFixed(v < 0.1 ? 4 : 2); }
+function setMeter(used, limit) {
+  if (used == null || !limit) return;
+  var r = used / limit, m = $('meter');
+  m.className = r >= 1 ? 'stop' : r >= 0.7 ? 'warn' : '';
+  m.innerHTML = '今日 <b>' + Math.min(100, Math.round(r * 100)) + '%</b><br>' + money(used) + ' / ' + money(limit);
+}
+async function loadMeter() {
+  try { var d = await (await fetch('/usage')).json(); setMeter((d.today || {}).usd || 0, d.limits.daily_usd); if (d.paused) { $('meter').className = 'stop'; $('meter').innerHTML = '<b>已暫停</b>'; } } catch (e) {}
+}
+$('meter').onclick = function () { open('USAGE'); };
+
+async function renderUsage(msg) {
+  var d = await (await fetch('/usage')).json();
+  if (current !== 'USAGE') return;
+  var t = d.today || {}, m = d.month || {}, L = d.limits;
+  var pd = Math.min(100, (t.usd || 0) / L.daily_usd * 100 || 0), pm = Math.min(100, (m.usd || 0) / L.monthly_usd * 100 || 0);
+  var ntd = function (v) { return '約 NT$' + ((v || 0) * 32).toFixed(1); };
+  var html = '<h2>💰 容量管家</h2>' + (msg ? '<p class="' + (msg[0] === '✔' ? 'ok' : 'bad') + '" style="margin-bottom:10px">' + esc(msg) + '</p>' : '') +
+    '<button class="bigbtn" id="pauseBtn" style="background:' + (d.paused ? '#3d6b2a' : '#7a2a1e') + ';color:#fff">' +
+    (d.paused ? '▶ 恢復 AI 對話' : '⏸ 立即暫停全部 AI（0 花費）') + '</button>' +
+    (d.paused ? '<p class="bad" style="margin:-6px 0 12px">目前已暫停：所有樓層 bot 不會呼叫 AI，不產生任何費用。</p>' : '') +
+    '<div class="kpi"><div><b>' + money(t.usd) + '</b><span>今日花費 ' + ntd(t.usd) + '<br>上限 ' + money(L.daily_usd) + '</span><div class="bar"><i style="width:' + pd + '%;background:' + (pd >= 100 ? '#e0533d' : pd >= 70 ? '#e8c87a' : '#8b6914') + '"></i></div></div>' +
+    '<div><b>' + money(m.usd) + '</b><span>本月花費 ' + ntd(m.usd) + '<br>上限 ' + money(L.monthly_usd) + '</span><div class="bar"><i style="width:' + pm + '%;background:' + (pm >= 100 ? '#e0533d' : pm >= 70 ? '#e8c87a' : '#8b6914') + '"></i></div></div>' +
+    '<div><b>' + (t.calls || 0) + ' / ' + L.daily_calls + '</b><span>今日呼叫次數</span></div>' +
+    '<div><b>' + ((t.in || 0) + (t.out || 0)).toLocaleString() + '</b><span>今日 token（入 ' + (t.in || 0) + '／出 ' + (t.out || 0) + '）</span></div></div>';
+  var fl = Object.entries((m.floors) || {}).sort(function (a, b) { return b[1] - a[1]; });
+  html += '<div class="sec"><h2>本月各樓層花費</h2>' + (fl.length ? '<table><tr><th>樓層</th><th>花費</th><th>占比</th></tr>' + fl.map(function (x) {
+    return '<tr><td>' + esc(floorName(x[0])) + '</td><td>' + money(x[1]) + '</td><td>' + Math.round(x[1] / (m.usd || 1) * 100) + '%</td></tr>'; }).join('') + '</table>' : '<p class="empty">本月尚無花費</p>') + '</div>';
+  html += '<div class="sec"><h2>近 14 天</h2>' + (d.history.length ? '<table><tr><th>日期</th><th>次數</th><th>花費</th></tr>' + d.history.slice().reverse().map(function (x) {
+    return '<tr><td>' + x.date + '</td><td>' + x.calls + '</td><td>' + money(x.usd) + '</td></tr>'; }).join('') + '</table>' : '<p class="empty">尚無紀錄</p>') + '</div>';
+  html += '<div class="sec"><h2>上限設定</h2><form class="log" id="limForm" style="margin:0;padding:0;border:0">' +
+    '<input name="daily_usd" type="number" step="0.01" min="0" placeholder="每日上限 US$（目前 ' + L.daily_usd + '）" class="full">' +
+    '<input name="monthly_usd" type="number" step="0.01" min="0" placeholder="每月上限 US$（目前 ' + L.monthly_usd + '）" class="full">' +
+    '<input name="daily_calls" type="number" min="0" placeholder="每日次數上限（目前 ' + L.daily_calls + '）" class="full">' +
+    (d.pin_required ? '<input name="pin" type="password" placeholder="管理密碼" class="full">' : '') +
+    '<button>儲存上限</button></form></div>';
+  var sz = Object.entries(d.files).map(function (x) { return x[0] + '：' + (x[1] / 1024).toFixed(1) + ' KB'; }).join('　');
+  html += '<div class="sec"><h2>自動限制規則</h2><table>' +
+    '<tr><td>模型</td><td>' + esc(d.model) + '（每百萬 token 入 $' + d.price[0] + '／出 $' + d.price[1] + '）</td></tr>' +
+    '<tr><td>每分鐘</td><td>最多 ' + d.per_minute + ' 則</td></tr>' +
+    '<tr><td>每次回覆</td><td>最多 ' + d.max_output + ' token</td></tr>' +
+    '<tr><td>對話記憶</td><td>只帶最近 ' + d.max_history + ' 則</td></tr>' +
+    '<tr><td>單則訊息</td><td>最多 ' + d.max_chars + ' 字</td></tr>' +
+    '<tr><td>送出前</td><td>先以最壞情況估價，會超額就擋下不送</td></tr>' +
+    '<tr><td>資料檔</td><td>' + esc(sz) + '</td></tr></table></div>';
+  $('usagePanel').innerHTML = html;
+  setMeter(t.usd || 0, L.daily_usd);
+  var post = async function (body) {
+    if (d.pin_required && body.pin == null) { body.pin = prompt('請輸入管理密碼') || ''; }
+    var r = await fetch('/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var j = await r.json(); renderUsage(r.ok ? '✔ 已更新' : '✖ ' + j.error); loadMeter();
+  };
+  $('pauseBtn').onclick = function () { post({ paused: !d.paused }); };
+  $('limForm').onsubmit = function (ev) {
+    ev.preventDefault(); var body = {};
+    new FormData(ev.target).forEach(function (v, k) { if (v !== '') body[k] = v; });
+    post(body);
+  };
+}
+
 $('logBtn').onclick = function () {
   showLog = !showLog;
   $('logBtn').classList.toggle('on', showLog);
@@ -244,6 +327,7 @@ input.addEventListener('input', function () { this.style.height = 'auto'; this.s
 input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMsg(); } });
 sendBtn.addEventListener('click', sendMsg);
 loadFloors();
+loadMeter();
 </script>
 </body>
 </html>

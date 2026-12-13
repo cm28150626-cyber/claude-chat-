@@ -7,16 +7,19 @@ import threading
 from datetime import datetime, timezone, timedelta
 
 from floors import FLOORS, FLOOR_MAP, BOSS_ID, floor_system_prompt, boss_system_prompt
+from guard import Guard, Blocked
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATA_DIR = os.environ.get('DATA_DIR', os.path.join(BASE_DIR, 'data'))
 LOG_FILE = os.path.join(DATA_DIR, 'floor_logs.json')
-MODEL = os.environ.get('CLAUDE_MODEL', 'claude-sonnet-4-6')
+MODEL = os.environ.get('CLAUDE_MODEL', 'claude-haiku-5-5')  # 最便宜的現行模型
+MAX_LOG_PER_FLOOR = int(os.environ.get('MAX_LOG_PER_FLOOR', 300))
 TW = timezone(timedelta(hours=8))
 
 app = Flask(__name__, static_folder=os.path.join(BASE_DIR, 'static'))
 _client = None
 _lock = threading.Lock()
+guard = Guard(DATA_DIR, MODEL)
 LOG_RE = re.compile(r'^\s*<<LOG\s*(\{.*?\})\s*>>\s*$', re.M)
 STATUSES = {'進行中', '完成', '異常', '待辦'}
 
@@ -69,7 +72,9 @@ def clean_entry(raw, source):
 def add_entry(floor_id, entry):
     with _lock:
         logs = load_logs()
-        logs.setdefault(floor_id, []).append(entry)
+        fl = logs.setdefault(floor_id, [])
+        fl.append(entry)
+        del fl[:-MAX_LOG_PER_FLOOR]  # 每層只留最新 N 筆，控制容量
         save_logs(logs)
 
 
@@ -130,12 +135,21 @@ def chat():
     else:
         return jsonify({'error': '查無此樓層'}), 404
     try:
+        reserved, messages = guard.check(system, messages)
+    except Blocked as b:
+        return jsonify({'error': str(b), 'blocked': True, 'usage': guard.status()}), 429
+    try:
         response = client().messages.create(
-            model=MODEL, max_tokens=2048, system=system, messages=messages[-40:],
+            model=MODEL, max_tokens=guard.max_output, system=system, messages=messages,
+            **guard.kwargs(),
         )
-        text = ''.join(b.text for b in response.content if getattr(b, 'type', '') == 'text')
     except Exception as e:
+        guard.record(reserved, floor_id, None)
         return jsonify({'error': str(e)}), 500
+    cost = guard.record(reserved, floor_id, response.usage)
+    text = ''.join(b.text for b in response.content if getattr(b, 'type', '') == 'text')
+    if response.stop_reason == 'max_tokens':
+        text += '\n\n（回覆已達字數上限截斷，以節省額度）'
 
     logged = []
     if floor_id != BOSS_ID:
@@ -148,7 +162,21 @@ def chat():
                 add_entry(floor_id, entry)
                 logged.append(entry)
     reply = LOG_RE.sub('', text).strip()
-    return jsonify({'reply': reply, 'logged': logged})
+    st = guard.status()
+    return jsonify({'reply': reply, 'logged': logged, 'cost': cost,
+                    'usage': {'today': st['today'].get('usd', 0), 'daily': st['limits']['daily_usd']}})
+
+
+@app.route('/usage', methods=['GET', 'POST'])
+def usage():
+    if request.method == 'POST':
+        try:
+            guard.admin(request.json or {})
+        except PermissionError as e:
+            return jsonify({'error': str(e)}), 403
+        except (TypeError, ValueError) as e:
+            return jsonify({'error': f'數值錯誤：{e}'}), 400
+    return jsonify(guard.status(extra_files=(LOG_FILE,)))
 
 
 if __name__ == '__main__':
