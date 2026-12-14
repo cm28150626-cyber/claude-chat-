@@ -24,7 +24,7 @@ body { font-family: -apple-system, sans-serif; background: #13110e; color: #e8dc
 </head>
 <body>
 <div id="header">Claude 助理</div>
-<div id="messages" id="messages">
+<div id="messages">
   <div class="msg claude">哈囉！有什麼想法或問題，隨時告訴我 😊</div>
 </div>
 <div id="input-area">
@@ -32,7 +32,7 @@ body { font-family: -apple-system, sans-serif; background: #13110e; color: #e8dc
   <button id="send">➤</button>
 </div>
 <script>
-var history = [];
+var chatHistory = [];
 var msgBox = document.getElementById('messages');
 var input = document.getElementById('input');
 var sendBtn = document.getElementById('send');
@@ -65,7 +65,7 @@ async function sendMsg() {
   sendBtn.disabled = true;
 
   addMsg('user', text);
-  history.push({ role: 'user', content: text });
+  chatHistory.push({ role: 'user', content: text });
   var thinking = addMsg('thinking', '思考中...');
 
   try {
@@ -74,7 +74,7 @@ async function sendMsg() {
     var res = await fetch('/chat', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: history }),
+      body: JSON.stringify({ messages: chatHistory }),
       signal: controller.signal
     });
     clearTimeout(timeout);
@@ -82,7 +82,7 @@ async function sendMsg() {
     thinking.remove();
     if (data.reply) {
       addMsg('claude', data.reply);
-      history.push({ role: 'assistant', content: data.reply });
+      chatHistory.push({ role: 'assistant', content: data.reply });
     } else {
       addMsg('claude', '錯誤：' + (data.error || '未知'));
     }
