@@ -1,0 +1,48 @@
+# Render Blueprint：素晴樓層管家
+# 預設：免費方案＋資料備份到 GitHub 私人 repo（不需付費 Disk）
+# 若改用 Disk：plan 改 starter、取消下方 disk 區塊註解、加 DATA_DIR=/var/data
+services:
+  - type: web
+    name: suqing-floor-bots
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    # 只開 1 個 worker：容量管家的計數與鎖在單一程序內才準確
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz
+    # disk:
+    #   name: suqing-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
+    envVars:
+      # 資料備份到 GitHub 私人 repo（取代付費 Disk）
+      - key: GITHUB_DATA_REPO
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: CLAUDE_MODEL
+        value: claude-haiku-5-5
+      - key: DAILY_BUDGET_USD
+        value: "0.10"
+      - key: MONTHLY_BUDGET_USD
+        value: "2.00"
+      - key: DAILY_CALL_LIMIT
+        value: "150"
+      - key: PER_MINUTE_LIMIT
+        value: "6"
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ADMIN_PIN
+        sync: false
+      # Grok（選用）：填了 XAI_API_KEY 才啟用，與 Claude 共用同一份額度
+      - key: XAI_API_KEY
+        sync: false
+      - key: GROK_MODEL
+        value: grok-3-mini
+      - key: GROK_PRICE_IN
+        value: "3.00"
+      - key: GROK_PRICE_OUT
+        value: "15.00"
+      - key: DEFAULT_PROVIDER
+        value: claude

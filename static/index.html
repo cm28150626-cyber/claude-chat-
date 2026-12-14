@@ -3,100 +3,410 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Claude 助理</title>
+<title>素晴 樓層管家</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100%; overflow: hidden; }
-body { font-family: -apple-system, sans-serif; background: #13110e; color: #e8dcc8; display: flex; flex-direction: column; height: 100dvh; }
-#header { padding: 14px 16px; background: #1e1a14; border-bottom: 1px solid #2d2820; font-size: 17px; color: #e8c87a; letter-spacing: 2px; text-align: center; flex-shrink: 0; }
-#messages { flex: 1; overflow-y: auto; padding: 16px 12px; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
-.msg { max-width: 85%; padding: 10px 14px; border-radius: 18px; font-size: 16px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+body { font-family: -apple-system, "Noto Sans TC", sans-serif; background: #13110e; color: #e8dcc8; display: flex; flex-direction: column; height: 100dvh; }
+#header { padding: 10px 14px 6px; background: #1e1a14; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+#title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; color: #e8c87a; letter-spacing: 1px; }
+#title small { display: block; font-size: 12px; color: #9a8a74; letter-spacing: 0; }
+.hbtn { background: #2a2520; border: 1px solid #3d3020; color: #e8c87a; border-radius: 16px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
+.hbtn.on { background: #8b6914; color: #fff; }
+#tabs { display: flex; gap: 6px; overflow-x: auto; padding: 6px 12px 10px; background: #1e1a14; border-bottom: 1px solid #2d2820; flex-shrink: 0; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#tabs::-webkit-scrollbar { display: none; }
+.tab { flex: none; position: relative; background: #2a2520; border: 1px solid #3d3020; color: #e8dcc8; border-radius: 14px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
+.tab.on { background: #8b6914; border-color: #8b6914; color: #fff; }
+.tab .dot { position: absolute; top: -3px; right: -3px; width: 9px; height: 9px; border-radius: 50%; background: #e0533d; }
+main { flex: 1; overflow: hidden; display: flex; flex-direction: column; }
+#messages { flex: 1; overflow-y: auto; padding: 14px 12px; display: flex; flex-direction: column; gap: 10px; -webkit-overflow-scrolling: touch; }
+.msg { max-width: 88%; padding: 10px 14px; border-radius: 18px; font-size: 16px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 .msg.user { background: #8b6914; color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
-.msg.claude { background: #1e1a14; color: #e8dcc8; align-self: flex-start; border-bottom-left-radius: 4px; border: 1px solid #2d2820; }
-.msg.thinking { color: #7a6a58; font-style: italic; background: #1e1a14; border: 1px solid #2d2820; align-self: flex-start; border-bottom-left-radius: 4px; }
+.msg.claude { background: #1e1a14; align-self: flex-start; border-bottom-left-radius: 4px; border: 1px solid #2d2820; }
+.msg.thinking { color: #7a6a58; font-style: italic; background: #1e1a14; border: 1px solid #2d2820; align-self: flex-start; }
+.msg.sys { align-self: center; font-size: 13px; color: #9cc38a; background: #1a2216; border: 1px solid #2d3a26; border-radius: 10px; padding: 6px 10px; }
+#quick { display: flex; gap: 6px; overflow-x: auto; padding: 0 12px 8px; flex-shrink: 0; scrollbar-width: none; }
+#quick button { flex: none; background: #1e1a14; border: 1px solid #3d3020; color: #c8b896; border-radius: 14px; padding: 5px 11px; font-size: 13px; cursor: pointer; }
 #input-area { padding: 10px 12px; background: #1e1a14; border-top: 1px solid #2d2820; display: flex; gap: 8px; align-items: flex-end; flex-shrink: 0; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
 #input { flex: 1; background: #2a2520; border: 1.5px solid #3d3020; color: #e8dcc8; border-radius: 22px; padding: 11px 16px; font-size: 16px; font-family: inherit; resize: none; max-height: 120px; outline: none; line-height: 1.5; -webkit-appearance: none; }
 #input:focus { border-color: #8b6914; }
-#send { background: #8b6914; border: none; color: #fff; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; font-size: 20px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
-#send:active { background: #a07820; transform: scale(0.95); }
+#send { background: #8b6914; border: none; color: #fff; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; font-size: 20px; flex-shrink: 0; }
 #send:disabled { background: #3d3020; }
+.panel { flex: 1; overflow-y: auto; padding: 14px 12px 24px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.card { background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 10px 12px; cursor: pointer; }
+.card h3 { font-size: 17px; color: #e8c87a; display: flex; justify-content: space-between; }
+.card h3 span { font-size: 12px; color: #9a8a74; font-weight: normal; }
+.card p { font-size: 13px; color: #c8b896; margin-top: 4px; line-height: 1.4; }
+.bar { height: 6px; background: #2a2520; border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: #8b6914; }
+.bad { color: #f08a74 !important; }
+.ok { color: #9cc38a !important; }
+h2 { font-size: 17px; color: #e8c87a; margin-bottom: 10px; }
+form.log { display: grid; grid-template-columns: 1fr 80px; gap: 8px; background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 12px; margin-bottom: 14px; }
+form.log input, form.log select { background: #2a2520; border: 1px solid #3d3020; color: #e8dcc8; border-radius: 8px; padding: 9px 10px; font-size: 15px; font-family: inherit; width: 100%; }
+form.log .full { grid-column: 1 / -1; }
+form.log button { grid-column: 1 / -1; background: #8b6914; color: #fff; border: none; border-radius: 8px; padding: 10px; font-size: 15px; cursor: pointer; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { border-bottom: 1px solid #2d2820; padding: 7px 4px; text-align: left; vertical-align: top; }
+th { color: #9a8a74; font-weight: normal; font-size: 12px; }
+td.x { width: 28px; text-align: center; color: #7a6a58; cursor: pointer; }
+.empty { color: #7a6a58; font-size: 14px; padding: 10px 0; }
+.hidden { display: none !important; }
+#meter { font-size: 12px; color: #9a8a74; text-align: right; cursor: pointer; white-space: nowrap; }
+#meter b { color: #9cc38a; font-weight: normal; }
+#meter.warn b { color: #e8c87a; } #meter.stop b { color: #f08a74; }
+.msg .by { display: block; font-size: 11px; color: #7a6a58; margin-bottom: 2px; }
+#provBtn.grok { background: #1d2733; border-color: #2f4a66; color: #9cc3e6; }
+.bridge textarea { width: 100%; min-height: 110px; background: #2a2520; border: 1px solid #3d3020; color: #e8dcc8; border-radius: 8px; padding: 9px 10px; font-size: 14px; font-family: inherit; margin: 8px 0; }
+.bridge .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.bridge button { background: #1d2733; color: #9cc3e6; border: 1px solid #2f4a66; border-radius: 8px; padding: 10px; font-size: 14px; cursor: pointer; }
+.bridge button.go { background: #8b6914; color: #fff; border: none; width: 100%; }
+.msg.block { align-self: center; font-size: 14px; color: #f08a74; background: #2a1814; border: 1px solid #4a2a20; border-radius: 10px; padding: 8px 12px; max-width: 92%; }
+.kpi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.kpi > div { background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 10px 12px; }
+.kpi b { display: block; font-size: 22px; color: #e8c87a; font-weight: 600; }
+.kpi span { font-size: 12px; color: #9a8a74; }
+.bigbtn { width: 100%; padding: 12px; border-radius: 10px; border: none; font-size: 16px; cursor: pointer; margin-bottom: 14px; }
+.sec { background: #1e1a14; border: 1px solid #2d2820; border-radius: 12px; padding: 12px; margin-bottom: 14px; }
 </style>
 </head>
 <body>
-<div id="header">Claude 助理</div>
-<div id="messages">
-  <div class="msg claude">哈囉！有什麼想法或問題，隨時告訴我 😊</div>
+<div id="header">
+  <div id="title">素晴 樓層管家<small id="sub">全棟總覽</small></div>
+  <div id="meter" title="今日 AI 用量">今日 <b>-</b></div>
+  <button class="hbtn hidden" id="provBtn" title="切換 AI（共用同一份額度）">Claude</button>
+  <button class="hbtn hidden" id="logBtn">📋 日誌</button>
 </div>
-<div id="input-area">
-  <textarea id="input" placeholder="輸入訊息..." rows="1"></textarea>
-  <button id="send">➤</button>
-</div>
+<div id="tabs"></div>
+<main>
+  <div class="panel" id="overview"></div>
+  <div class="panel hidden" id="logPanel"></div>
+  <div class="panel hidden" id="usagePanel"></div>
+  <div id="chatView" class="hidden" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+    <div id="messages"></div>
+    <div id="quick"></div>
+    <div id="input-area">
+      <textarea id="input" placeholder="輸入訊息..." rows="1"></textarea>
+      <button id="send">➤</button>
+    </div>
+  </div>
+</main>
 <script>
-var chatHistory = [];
-var msgBox = document.getElementById('messages');
-var input = document.getElementById('input');
-var sendBtn = document.getElementById('send');
+var BOSS = 'ALL';
+var floors = [];
+var current = 'OVERVIEW';
+var showLog = false;
+var busy = false;
+var $ = function (id) { return document.getElementById(id); };
+var msgBox = $('messages'), input = $('input'), sendBtn = $('send');
 
-input.addEventListener('input', function() {
-  this.style.height = 'auto';
-  this.style.height = Math.min(this.scrollHeight, 120) + 'px';
-});
+var QUICK_FLOOR = ['回報今天進度', '本層還有哪些待辦？', '列出本層異常', '本層浴廁磁磚規格', '明天該做什麼'];
+var QUICK_BOSS = ['哪幾層落後？', '全棟異常彙整', '本週人力怎麼調度', '各層進度表'];
 
-input.addEventListener('keydown', function(e) {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); }
-});
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function histKey(id) { return 'suqing_hist_' + id; }
+function getHist(id) { try { return JSON.parse(localStorage.getItem(histKey(id))) || []; } catch (e) { return []; } }
+function setHist(id, h) { localStorage.setItem(histKey(id), JSON.stringify(h.slice(-60))); }
+function floorName(id) { if (id === BOSS) return '全棟總管'; var f = floors.find(function (x) { return x.id === id; }); return f ? f.name + ' 管家' : id; }
 
-sendBtn.addEventListener('click', function() { sendMsg(); });
+async function loadFloors() {
+  var r = await fetch('/floors'); var d = await r.json(); floors = d.floors; renderTabs();
+  if (current === 'OVERVIEW') renderOverview();
+}
 
-function addMsg(role, text) {
-  var div = document.createElement('div');
-  div.className = 'msg ' + role;
-  div.textContent = text;
-  msgBox.appendChild(div);
-  msgBox.scrollTop = msgBox.scrollHeight;
-  return div;
+function renderTabs() {
+  var html = '<button class="tab' + (current === 'OVERVIEW' ? ' on' : '') + '" data-id="OVERVIEW">🏢 總覽</button>' +
+    '<button class="tab' + (current === 'USAGE' ? ' on' : '') + '" data-id="USAGE">💰 容量</button>' +
+    '<button class="tab' + (current === BOSS ? ' on' : '') + '" data-id="' + BOSS + '">👷 總管</button>';
+  floors.slice().reverse().forEach(function (f) {
+    html += '<button class="tab' + (current === f.id ? ' on' : '') + '" data-id="' + f.id + '">' + esc(f.name) +
+      (f.issues ? '<i class="dot"></i>' : '') + '</button>';
+  });
+  $('tabs').innerHTML = html;
+  $('tabs').querySelectorAll('.tab').forEach(function (b) { b.onclick = function () { open(b.dataset.id); }; });
+  var on = $('tabs').querySelector('.on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+
+function renderOverview() {
+  var html = '<h2>全棟樓層狀況（每層一位管家）</h2><div class="grid">';
+  floors.slice().reverse().forEach(function (f) {
+    var l = f.last, p = l && l.progress != null ? l.progress : null;
+    html += '<div class="card" data-id="' + f.id + '"><h3>' + esc(f.name) + '<span>' + esc(f.label) + '</span></h3>' +
+      (l ? '<p>' + esc(l.item) + '｜<span class="' + (l.status === '異常' ? 'bad' : l.status === '完成' ? 'ok' : '') + '">' + esc(l.status) + '</span></p><p style="color:#7a6a58">' + esc(l.time) + '</p>'
+         : '<p style="color:#7a6a58">尚無回報</p>') +
+      (f.issues ? '<p class="bad">⚠ 異常 ' + f.issues + ' 筆</p>' : '') +
+      '<div class="bar"><i style="width:' + (p || 0) + '%"></i></div></div>';
+  });
+  $('overview').innerHTML = html + '</div><div style="height:14px"></div>' + bridgeHtml('');
+  bindBridge($('overview'), '');
+  $('overview').querySelectorAll('.card').forEach(function (c) { c.onclick = function () { open(c.dataset.id); }; });
+}
+
+function open(id) {
+  current = id; showLog = false; renderTabs();
+  var isOv = id === 'OVERVIEW', isU = id === 'USAGE';
+  $('overview').classList.toggle('hidden', !isOv);
+  $('usagePanel').classList.toggle('hidden', !isU);
+  $('chatView').classList.toggle('hidden', isOv || isU);
+  $('logPanel').classList.add('hidden');
+  $('logBtn').classList.toggle('hidden', isOv || isU || id === BOSS);
+  $('provBtn').classList.toggle('hidden', isOv || isU || enabledProv.length < 2);
+  $('logBtn').classList.remove('on');
+  $('sub').textContent = isOv ? '全棟總覽' : isU ? '容量管家（不耗 AI 額度）' : floorName(id);
+  if (isOv) { loadFloors(); return; }
+  if (isU) { renderUsage(); return; }
+  renderChat();
+}
+
+function renderChat() {
+  msgBox.innerHTML = '';
+  var h = getHist(current);
+  var greet = current === BOSS ? '我是全棟總管，掌握各樓層管家的回報。要看哪幾層落後、異常彙整或人力調度，直接問我。'
+    : '我是 ' + floorName(current) + '，專門顧這一層。直接跟我回報進度或缺失，我會自動記到本層日誌。';
+  addMsg('claude', greet);
+  h.forEach(function (m) { addMsg(m.role === 'user' ? 'user' : 'claude', m.content, m.by); });
+  var q = current === BOSS ? QUICK_BOSS : QUICK_FLOOR;
+  $('quick').innerHTML = q.map(function (t) { return '<button>' + esc(t) + '</button>'; }).join('') + '<button data-clear="1">🗑 清除對話</button>';
+  $('quick').querySelectorAll('button').forEach(function (b) {
+    b.onclick = function () {
+      if (b.dataset.clear) { if (confirm('清除與 ' + floorName(current) + ' 的對話？（日誌保留）')) { setHist(current, []); renderChat(); } return; }
+      input.value = b.textContent; sendMsg();
+    };
+  });
+}
+
+function addMsg(role, text, by) {
+  var div = document.createElement('div'); div.className = 'msg ' + role; div.textContent = text;
+  if (by) { var t = document.createElement('span'); t.className = 'by'; t.textContent = by === 'grok' ? 'Grok' : 'Claude'; div.prepend(t); }
+  msgBox.appendChild(div); msgBox.scrollTop = msgBox.scrollHeight; return div;
 }
 
 async function sendMsg() {
   var text = input.value.trim();
-  if (!text || sendBtn.disabled) return;
-  input.value = '';
-  input.style.height = 'auto';
-  sendBtn.disabled = true;
-
-  addMsg('user', text);
-  chatHistory.push({ role: 'user', content: text });
-  var thinking = addMsg('thinking', '思考中...');
-
+  if (!text || busy) return;
+  var floor = current;
+  input.value = ''; input.style.height = 'auto'; busy = true; sendBtn.disabled = true;
+  var hist = getHist(floor);
+  addMsg('user', text); hist.push({ role: 'user', content: text }); setHist(floor, hist);
+  var thinking = addMsg('thinking', floorName(floor) + ' 思考中...');
   try {
     var controller = new AbortController();
-    var timeout = setTimeout(function(){ controller.abort(); }, 90000);
-    var res = await fetch('/chat', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: chatHistory }),
-      signal: controller.signal
-    });
+    var timeout = setTimeout(function () { controller.abort(); }, 90000);
+    var res = await fetch('/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ floor: floor, provider: provider, messages: hist }), signal: controller.signal });
     clearTimeout(timeout);
     var data = await res.json();
     thinking.remove();
-    if (data.reply) {
-      addMsg('claude', data.reply);
-      chatHistory.push({ role: 'assistant', content: data.reply });
+    if (data.usage) {
+      var u = data.usage;
+      if (u.limits) setMeter((u.today || {}).usd || 0, u.limits.daily_usd); else setMeter(u.today || 0, u.daily);
+    }
+    if (data.blocked) {
+      hist.pop(); setHist(floor, hist);
+      addMsg('block', '⛔ 容量管家擋下（未送出、未花錢）：' + data.error);
+    } else if (data.reply) {
+      hist.push({ role: 'assistant', content: data.reply, by: data.provider }); setHist(floor, hist);
+      if (current === floor) {
+        if (data.fallback) addMsg('sys', '↪ 已自動改由 ' + (data.provider === 'grok' ? 'Grok' : 'Claude') + ' 回答（原 AI 連線失敗）');
+        addMsg('claude', data.reply, data.provider);
+        (data.logged || []).forEach(function (e) {
+          addMsg('sys', '✔ 已記入日誌：' + e.item + (e.progress != null ? ' ' + e.progress + '%' : '') + '｜' + e.status);
+        });
+      }
+      if ((data.logged || []).length) loadFloors();
     } else {
+      hist.pop(); setHist(floor, hist);
       addMsg('claude', '錯誤：' + (data.error || '未知'));
     }
   } catch (e) {
-    thinking.remove();
-    if (e.name === 'AbortError') {
-      addMsg('claude', '伺服器剛啟動，請再傳一次訊息');
-    } else {
-      addMsg('claude', '連線失敗，請重新整理頁面');
-    }
+    thinking.remove(); hist.pop(); setHist(floor, hist);
+    addMsg('claude', e.name === 'AbortError' ? '伺服器剛啟動，請再傳一次訊息' : '連線失敗，請重新整理頁面');
   }
-  sendBtn.disabled = false;
-  input.focus();
+  busy = false; sendBtn.disabled = false; input.focus();
 }
+
+async function renderLog() {
+  var id = current;
+  var r = await fetch('/floors/' + encodeURIComponent(id) + '/log'); var d = await r.json();
+  if (current !== id || !showLog) return;
+  var rows = d.log.map(function (e, i) { return { e: e, i: i }; }).reverse();
+  var html = '<h2>' + esc(floorName(id)) + '｜本層日誌</h2>' +
+    '<button class="bigbtn" id="expBtn" style="background:#1d2733;color:#9cc3e6;border:1px solid #2f4a66">📤 複製本層資料（可貼給 Grok／任何 AI）</button>' +
+    '<form class="log" id="logForm"><input name="item" placeholder="工項（例：A戶主浴廁壁磚）" required>' +
+    '<input name="progress" type="number" min="0" max="100" placeholder="%">' +
+    '<select name="status" class="full"><option>進行中</option><option>完成</option><option>異常</option><option>待辦</option></select>' +
+    '<input name="note" class="full" placeholder="說明／缺失內容"><button>新增紀錄</button></form>';
+  if (!rows.length) html += '<p class="empty">尚無紀錄。可在此手動新增，或直接在對話中跟管家回報。</p>';
+  else {
+    html += '<table><tr><th>時間</th><th>工項</th><th>%</th><th>狀態</th><th></th></tr>';
+    rows.forEach(function (x) {
+      var e = x.e;
+      html += '<tr><td style="white-space:nowrap;color:#9a8a74;font-size:12px">' + esc(e.time.slice(5)) + '</td><td>' + esc(e.item) +
+        (e.note ? '<br><span style="color:#9a8a74;font-size:13px">' + esc(e.note) + '</span>' : '') +
+        (e.source === 'bot' ? ' <span style="font-size:11px;color:#7a6a58">🤖</span>' : '') + '</td><td>' +
+        (e.progress != null ? e.progress : '-') + '</td><td class="' + (e.status === '異常' ? 'bad' : e.status === '完成' ? 'ok' : '') + '">' +
+        esc(e.status) + '</td><td class="x" data-i="' + x.i + '">✕</td></tr>';
+    });
+    html += '</table>';
+  }
+  $('logPanel').innerHTML = html + '<div style="height:14px"></div>' + bridgeHtml(id);
+  bindBridge($('logPanel'), id, renderLog);
+  $('expBtn').onclick = function () { copyExport(id, $('expBtn')); };
+  $('logForm').onsubmit = async function (ev) {
+    ev.preventDefault();
+    var fd = new FormData(ev.target), body = {};
+    fd.forEach(function (v, k) { body[k] = v; });
+    await fetch('/floors/' + encodeURIComponent(id) + '/log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    renderLog(); loadFloors();
+  };
+  $('logPanel').querySelectorAll('td.x').forEach(function (td) {
+    td.onclick = async function () {
+      if (!confirm('刪除這筆紀錄？')) return;
+      await fetch('/floors/' + encodeURIComponent(id) + '/log/' + td.dataset.i, { method: 'DELETE' });
+      renderLog(); loadFloors();
+    };
+  });
+}
+
+var enabledProv = ['claude'];
+var provider = localStorage.getItem('suqing_provider') || 'claude';
+function paintProv() {
+  if (enabledProv.indexOf(provider) < 0) provider = enabledProv[0];
+  var b = $('provBtn'); b.textContent = provider === 'grok' ? '⚡ Grok' : '✳ Claude'; b.classList.toggle('grok', provider === 'grok');
+}
+$('provBtn').onclick = function () {
+  provider = enabledProv[(enabledProv.indexOf(provider) + 1) % enabledProv.length];
+  localStorage.setItem('suqing_provider', provider); paintProv();
+};
+async function loadProviders() {
+  try {
+    var d = await (await fetch('/usage')).json();
+    enabledProv = Object.keys(d.providers).filter(function (k) { return d.providers[k].enabled; });
+    if (!localStorage.getItem('suqing_provider')) provider = d.default_provider;
+    paintProv();
+  } catch (e) {}
+}
+async function copyExport(floor, btn) {
+  var txt = await (await fetch('/export' + (floor ? '?floor=' + encodeURIComponent(floor) : ''))).text();
+  var old = btn.textContent;
+  try { await navigator.clipboard.writeText(txt); btn.textContent = '✔ 已複製，到 Grok 貼上即可'; }
+  catch (e) { var w = window.open('', '_blank'); if (w) { w.document.body.innerText = txt; } btn.textContent = '已開新視窗，請全選複製'; }
+  setTimeout(function () { btn.textContent = old; }, 2500);
+}
+function bridgeHtml(floor) {
+  return '<div class="sec bridge"><h2>🔄 與 Grok 互通' + (floor ? '（預設 ' + esc(floor) + '）' : '') + '</h2>' +
+    '<p style="font-size:13px;color:#9a8a74">① 複製公式＋資料貼給 Grok → ② 把 Grok 的回覆整段貼回下面 → ③ 按匯入，自動寫進日誌，Claude 也看得到。全程不花 AI 額度。</p>' +
+    '<div class="row2" style="margin-top:8px"><button data-b="proto">📋 只複製互通公式</button><button data-b="data">📤 複製公式＋' + (floor ? '本層' : '全棟') + '資料</button></div>' +
+    '<textarea placeholder="把 Grok 的回覆整段貼在這裡（含 <<LOG ...>> 行）"></textarea>' +
+    '<button class="go" data-b="imp">📥 匯入 Grok 回覆</button><p class="bres" style="font-size:13px;margin-top:8px"></p></div>';
+}
+function bindBridge(root, floor, after) {
+  var box = root.querySelector('.bridge'); if (!box) return;
+  var res = box.querySelector('.bres');
+  box.querySelector('[data-b="proto"]').onclick = async function () {
+    var t = await (await fetch('/bridge')).text(); var b = this;
+    try { await navigator.clipboard.writeText(t); b.textContent = '✔ 已複製公式'; } catch (e) { box.querySelector('textarea').value = t; b.textContent = '已放到下方框，請全選複製'; }
+  };
+  box.querySelector('[data-b="data"]').onclick = function () { copyExport(floor || '', this); };
+  box.querySelector('[data-b="imp"]').onclick = async function () {
+    var ta = box.querySelector('textarea'); if (!ta.value.trim()) { res.textContent = '請先貼上 Grok 的回覆'; return; }
+    var d = await (await fetch('/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: ta.value, floor: floor || '' }) })).json();
+    res.innerHTML = (d.added.length ? '<span class="ok">✔ 已匯入 ' + d.added.length + ' 筆：' + d.added.map(function (e) { return esc(e.floor + ' ' + e.item); }).join('、') + '</span>' : '<span class="bad">沒有找到可匯入的 &lt;&lt;LOG&gt;&gt; 行</span>') +
+      (d.skipped.length ? '<br><span class="bad">略過 ' + d.skipped.length + ' 筆：' + d.skipped.map(esc).join('；') + '</span>' : '');
+    if (d.added.length) { ta.value = ''; setTimeout(function () { loadFloors(); if (after) after(); }, 2500); }
+  };
+}
+function backupText(b) {
+  if (!b || !b.enabled) return '<span style="color:#7a6a58">未啟用（重開機資料會歸零，建議設定）</span>';
+  if (b.state === 'error') return '<span class="bad">✖ ' + esc(b.error) + '</span>';
+  return '<span class="ok">✔ ' + esc(b.repo) + '</span><br><span style="font-size:12px;color:#9a8a74">每 ' + b.interval + ' 秒同步｜最後 ' + esc(b.last_sync || '尚未') +
+    (b.pending.length ? '｜待傳 ' + b.pending.length : '') + (b.error ? '｜' + esc(b.error) : '') + '</span>';
+}
+function money(v) { return 'US$' + (v || 0).toFixed(v < 0.1 ? 4 : 2); }
+function setMeter(used, limit) {
+  if (used == null || !limit) return;
+  var r = used / limit, m = $('meter');
+  m.className = r >= 1 ? 'stop' : r >= 0.7 ? 'warn' : '';
+  m.innerHTML = '今日 <b>' + Math.min(100, Math.round(r * 100)) + '%</b><br>' + money(used) + ' / ' + money(limit);
+}
+async function loadMeter() {
+  try { var d = await (await fetch('/usage')).json(); setMeter((d.today || {}).usd || 0, d.limits.daily_usd); if (d.paused) { $('meter').className = 'stop'; $('meter').innerHTML = '<b>已暫停</b>'; } } catch (e) {}
+}
+$('meter').onclick = function () { open('USAGE'); };
+
+async function renderUsage(msg) {
+  var d = await (await fetch('/usage')).json();
+  if (current !== 'USAGE') return;
+  var t = d.today || {}, m = d.month || {}, L = d.limits;
+  var pd = Math.min(100, (t.usd || 0) / L.daily_usd * 100 || 0), pm = Math.min(100, (m.usd || 0) / L.monthly_usd * 100 || 0);
+  var ntd = function (v) { return '約 NT$' + ((v || 0) * 32).toFixed(1); };
+  var html = '<h2>💰 容量管家</h2>' + (msg ? '<p class="' + (msg[0] === '✔' ? 'ok' : 'bad') + '" style="margin-bottom:10px">' + esc(msg) + '</p>' : '') +
+    '<button class="bigbtn" id="pauseBtn" style="background:' + (d.paused ? '#3d6b2a' : '#7a2a1e') + ';color:#fff">' +
+    (d.paused ? '▶ 恢復 AI 對話' : '⏸ 立即暫停全部 AI（0 花費）') + '</button>' +
+    (d.paused ? '<p class="bad" style="margin:-6px 0 12px">目前已暫停：所有樓層 bot 不會呼叫 AI，不產生任何費用。</p>' : '') +
+    '<div class="kpi"><div><b>' + money(t.usd) + '</b><span>今日花費 ' + ntd(t.usd) + '<br>上限 ' + money(L.daily_usd) + '</span><div class="bar"><i style="width:' + pd + '%;background:' + (pd >= 100 ? '#e0533d' : pd >= 70 ? '#e8c87a' : '#8b6914') + '"></i></div></div>' +
+    '<div><b>' + money(m.usd) + '</b><span>本月花費 ' + ntd(m.usd) + '<br>上限 ' + money(L.monthly_usd) + '</span><div class="bar"><i style="width:' + pm + '%;background:' + (pm >= 100 ? '#e0533d' : pm >= 70 ? '#e8c87a' : '#8b6914') + '"></i></div></div>' +
+    '<div><b>' + (t.calls || 0) + ' / ' + L.daily_calls + '</b><span>今日呼叫次數</span></div>' +
+    '<div><b>' + ((t.in || 0) + (t.out || 0)).toLocaleString() + '</b><span>今日 token（入 ' + (t.in || 0) + '／出 ' + (t.out || 0) + '）</span></div></div>';
+  var fl = Object.entries((m.floors) || {}).sort(function (a, b) { return b[1] - a[1]; });
+  html += '<div class="sec"><h2>本月各樓層花費</h2>' + (fl.length ? '<table><tr><th>樓層</th><th>花費</th><th>占比</th></tr>' + fl.map(function (x) {
+    return '<tr><td>' + esc(floorName(x[0])) + '</td><td>' + money(x[1]) + '</td><td>' + Math.round(x[1] / (m.usd || 1) * 100) + '%</td></tr>'; }).join('') + '</table>' : '<p class="empty">本月尚無花費</p>') + '</div>';
+  var pv = (m.providers) || {};
+  html += '<div class="sec"><h2>本月各 AI 花費（共用同一份額度）</h2><table><tr><th>AI</th><th>模型</th><th>次數</th><th>花費</th></tr>' +
+    Object.keys(d.providers).map(function (k) {
+      var x = pv[k] || {}, mm = d.models[k] || {};
+      return '<tr><td>' + esc(d.providers[k].label) + (d.providers[k].enabled ? '' : '<br><span style="color:#7a6a58;font-size:12px">未啟用</span>') +
+        '</td><td style="font-size:12px">' + esc(mm.model) + '<br>入 $' + mm.price[0] + '／出 $' + mm.price[1] + '</td><td>' + (x.calls || 0) + '</td><td>' + money(x.usd) + '</td></tr>';
+    }).join('') + '</table></div>' +
+    '<button class="bigbtn" id="expAll" style="background:#1d2733;color:#9cc3e6;border:1px solid #2f4a66">📤 複製全棟資料（可貼給 Grok）</button>';
+  html += '<div class="sec"><h2>近 14 天</h2>' + (d.history.length ? '<table><tr><th>日期</th><th>次數</th><th>花費</th></tr>' + d.history.slice().reverse().map(function (x) {
+    return '<tr><td>' + x.date + '</td><td>' + x.calls + '</td><td>' + money(x.usd) + '</td></tr>'; }).join('') + '</table>' : '<p class="empty">尚無紀錄</p>') + '</div>';
+  html += '<div class="sec"><h2>上限設定</h2><form class="log" id="limForm" style="margin:0;padding:0;border:0">' +
+    '<input name="daily_usd" type="number" step="0.01" min="0" placeholder="每日上限 US$（目前 ' + L.daily_usd + '）" class="full">' +
+    '<input name="monthly_usd" type="number" step="0.01" min="0" placeholder="每月上限 US$（目前 ' + L.monthly_usd + '）" class="full">' +
+    '<input name="daily_calls" type="number" min="0" placeholder="每日次數上限（目前 ' + L.daily_calls + '）" class="full">' +
+    (d.pin_required ? '<input name="pin" type="password" placeholder="管理密碼" class="full">' : '') +
+    '<button>儲存上限</button></form></div>';
+  var sz = Object.entries(d.files).map(function (x) { return x[0] + '：' + (x[1] / 1024).toFixed(1) + ' KB'; }).join('　');
+  html += '<div class="sec"><h2>自動限制規則</h2><table>' +
+    '<tr><td>預設 AI</td><td>' + esc(d.providers[d.default_provider].label) + '</td></tr>' +
+    '<tr><td>每分鐘</td><td>最多 ' + d.per_minute + ' 則</td></tr>' +
+    '<tr><td>每次回覆</td><td>最多 ' + d.max_output + ' token</td></tr>' +
+    '<tr><td>對話記憶</td><td>只帶最近 ' + d.max_history + ' 則</td></tr>' +
+    '<tr><td>單則訊息</td><td>最多 ' + d.max_chars + ' 字</td></tr>' +
+    '<tr><td>送出前</td><td>先以最壞情況估價，會超額就擋下不送</td></tr>' +
+    '<tr><td>資料檔</td><td>' + esc(sz) + '</td></tr>' +
+    '<tr><td>GitHub 備份</td><td>' + backupText(d.backup) + '</td></tr></table></div>';
+  $('usagePanel').innerHTML = html;
+  setMeter(t.usd || 0, L.daily_usd);
+  var post = async function (body) {
+    if (d.pin_required && body.pin == null) { body.pin = prompt('請輸入管理密碼') || ''; }
+    var r = await fetch('/usage', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    var j = await r.json(); renderUsage(r.ok ? '✔ 已更新' : '✖ ' + j.error); loadMeter();
+  };
+  $('pauseBtn').onclick = function () { post({ paused: !d.paused }); };
+  $('expAll').onclick = function () { copyExport('', $('expAll')); };
+  $('limForm').onsubmit = function (ev) {
+    ev.preventDefault(); var body = {};
+    new FormData(ev.target).forEach(function (v, k) { if (v !== '') body[k] = v; });
+    post(body);
+  };
+}
+
+$('logBtn').onclick = function () {
+  showLog = !showLog;
+  $('logBtn').classList.toggle('on', showLog);
+  $('logPanel').classList.toggle('hidden', !showLog);
+  $('chatView').classList.toggle('hidden', showLog);
+  if (showLog) renderLog();
+};
+input.addEventListener('input', function () { this.style.height = 'auto'; this.style.height = Math.min(this.scrollHeight, 120) + 'px'; });
+input.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); sendMsg(); } });
+sendBtn.addEventListener('click', sendMsg);
+loadFloors();
+loadMeter();
+loadProviders();
 </script>
 </body>
 </html>

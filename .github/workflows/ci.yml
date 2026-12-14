@@ -1,0 +1,25 @@
+# 每次 push / PR 自動跑測試（全部用假 AI，不花任何 API 費用）
+name: 測試
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt pytest pyyaml
+      - run: python -m pytest -q tests
+      - name: 檢查 render.yaml 格式
+        run: python -c "import yaml; yaml.safe_load(open('render.yaml'))"
