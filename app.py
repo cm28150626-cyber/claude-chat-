@@ -226,6 +226,8 @@ def bridge():
 
 def norm_floor(v, default=None):
     s = str(v or '').strip().upper().replace('樓', 'F').replace(' ', '')
+    if s in ('筏基', '基礎', 'FS', 'FSF'):
+        return 'FS' if 'FS' in FLOOR_MAP else default
     if re.fullmatch(r'\d+', s):
         s += 'F'
     m = re.fullmatch(r'([BR])(\d)F?', s) or re.fullmatch(r'([BR])F(\d)', s)

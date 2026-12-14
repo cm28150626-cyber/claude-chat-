@@ -96,7 +96,7 @@ def ask(c, text, floor='5F', provider='claude', hist=None):
 # ---------- 樓層 bot ----------
 def test_floors_listed(c):
     ids = [f['id'] for f in c.get('/floors').get_json()['floors']]
-    assert ids[0] == 'B2' and '12F' in ids and ids[-1] == 'R3' and len(ids) == 17
+    assert ids[:3] == ['FS', 'B3', 'B2'] and '12F' in ids and ids[-1] == 'R3' and len(ids) == 19
 
 
 def test_floor_bot_autologs_and_hides_tag(c):
@@ -188,6 +188,8 @@ def test_bridge_and_import(c):
     r = c.post('/import', json={'text': text, 'floor': '7F'}).get_json()
     assert [(e['floor'], e['source']) for e in r['added']] == [('5F', 'grok'), ('B2', 'grok'), ('7F', 'grok')]
     assert len(r['skipped']) == 2
+    r = c.post('/import', json={'text': '<<LOG {"floor":"筏基","item":"FG綁筋"}>><<LOG {"floor":"B3F","item":"集水井"}>>'}).get_json()
+    assert [e['floor'] for e in r['added']] == ['FS', 'B3']
 
 
 def test_healthz(c):
